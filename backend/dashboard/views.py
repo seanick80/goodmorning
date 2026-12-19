@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 from .models import (
     CalendarEvent,
     GlucoseReading,
+    NetworkProbe,
     NewsHeadline,
     StockQuote,
     Timer,
@@ -251,6 +252,73 @@ class GlucoseView(APIView):
         return Response({
             "current": GlucoseReadingSerializer(latest).data,
             "history": GlucoseReadingSerializer(history, many=True).data,
+        })
+
+
+class NetworkView(APIView):
+    """GET /api/network/ -- per-target status and latency history, and TV Wi-Fi roaming."""
+
+    def get(self, request: object) -> Response:
+        from .services.network import (
+            ROAM_FLAPPING_PER_HOUR,
+            ROAM_RECENT_S,
+            probe_status,
+            wifi_roams,
+            worst_status,
+        )
+
+        now = datetime.now(tz=timezone.utc)
+        probes = list(
+            NetworkProbe.objects.filter(checked_at__gte=now - timedelta(hours=1)).order_by("checked_at")
+        )
+        if not probes:
+            return Response(
+                {"detail": "No network data yet."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        by_target: dict[str, list[NetworkProbe]] = {}
+        for p in probes:
+            by_target.setdefault(p.target, []).append(p)
+
+        recent_cutoff = now - timedelta(minutes=5)
+        targets = []
+        for key, rows in by_target.items():
+            latest = rows[-1]
+            recent = [r for r in rows if r.checked_at >= recent_cutoff] or [latest]
+            targets.append({
+                "target": key,
+                "label": latest.label,
+                "kind": latest.kind,
+                "status": worst_status(
+                    [probe_status(r.kind, r.rtt_ms, r.loss_pct, r.dns_ms) for r in recent]
+                ),
+                "rtt_ms": latest.rtt_ms,
+                "loss_pct": latest.loss_pct,
+                "dns_ms": latest.dns_ms,
+                "checked_at": latest.checked_at,
+                "history": [
+                    {"rtt_ms": r.rtt_ms, "loss_pct": r.loss_pct} for r in rows
+                ],
+            })
+        targets.sort(key=lambda t: (t["kind"] != "lan", t["target"]))
+
+        tv_rows = by_target.get("tv", [])
+        roams = wifi_roams([(r.checked_at, r.wifi_node) for r in tv_rows])
+        recent_roam = bool(roams) and (now - roams[-1]["at"]).total_seconds() <= ROAM_RECENT_S
+        flapping = len(roams) >= ROAM_FLAPPING_PER_HOUR
+        tv_wifi = next((r for r in reversed(tv_rows) if r.wifi_node), None)
+
+        return Response({
+            "targets": targets,
+            "tv_wifi": {
+                "node": tv_wifi.wifi_node if tv_wifi else None,
+                "signal": tv_wifi.wifi_signal if tv_wifi else None,
+                "roams": roams,
+                "roam_count_hour": len(roams),
+                "recent_roam": recent_roam,
+                "flapping": flapping,
+            },
         })
 
 

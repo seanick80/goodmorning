@@ -9,10 +9,18 @@ from datetime import datetime, timedelta, timezone
 from dashboard.models import (
     CalendarEvent,
     GlucoseReading,
+    NetworkProbe,
     NewsHeadline,
     StockQuote,
     UserDashboard,
     WeatherCache,
+)
+from dashboard.services.network import (
+    STREAMING_TARGETS,
+    default_gateway,
+    orbi_wifi_node,
+    ping_host,
+    tcp_probe,
 )
 from dashboard.services.news import fetch_news_headlines
 from dashboard.services.stocks import fetch_stock_quote
@@ -281,3 +289,73 @@ def fetch_glucose() -> None:
                     "Failed to fetch glucose for %s",
                     dashboard.user.username,
                 )
+
+
+def _network_settings() -> dict | None:
+    for dashboard in UserDashboard.objects.all():
+        for widget in dashboard.widget_layout:
+            if widget.get("widget") == "network" and widget.get("enabled"):
+                return widget.get("settings", {})
+    return None
+
+
+def check_network() -> None:
+    """Probe home devices and streaming services, and record which Orbi node the TV uses.
+
+    Runs only while a network widget is enabled.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    settings_ = _network_settings()
+    if settings_ is None:
+        return
+
+    lan_targets = {
+        "router": ("Orbi router", default_gateway()),
+        "satellite": ("Orbi satellite", settings_.get("satellite_host", "").strip()),
+        "tv": ("TV", settings_.get("tv_host", "").strip()),
+    }
+    lan_targets = {k: v for k, v in lan_targets.items() if v[1]}
+    tv_mac = settings_.get("tv_mac", "").strip()
+
+    with ThreadPoolExecutor(max_workers=len(lan_targets) + len(STREAMING_TARGETS) + 1) as pool:
+        futures = {
+            key: (label, NetworkProbe.Kind.LAN, pool.submit(ping_host, host))
+            for key, (label, host) in lan_targets.items()
+        }
+        futures.update({
+            key: (label, NetworkProbe.Kind.INTERNET, pool.submit(tcp_probe, host))
+            for key, (label, host) in STREAMING_TARGETS.items()
+        })
+        wifi_future = pool.submit(orbi_wifi_node, tv_mac)
+
+    checked_at = datetime.now(tz=timezone.utc)
+    try:
+        wifi = wifi_future.result()
+    except Exception:
+        logger.exception("Failed to read TV Wi-Fi node from Orbi")
+        wifi = None
+
+    probes = []
+    for key, (label, kind, future) in futures.items():
+        try:
+            result = future.result()
+        except Exception:
+            logger.exception("Network probe %s failed", key)
+            continue
+        probe = NetworkProbe(
+            target=key,
+            label=label,
+            kind=kind,
+            rtt_ms=result.rtt_ms,
+            loss_pct=result.loss_pct,
+            dns_ms=result.dns_ms,
+            checked_at=checked_at,
+        )
+        if key == "tv" and wifi:
+            probe.wifi_node, probe.wifi_signal = wifi
+        probes.append(probe)
+    NetworkProbe.objects.bulk_create(probes)
+
+    cutoff = checked_at - timedelta(hours=24)
+    NetworkProbe.objects.filter(checked_at__lt=cutoff).delete()

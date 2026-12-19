@@ -27,13 +27,14 @@ const WIDGET_NAMES = {
   calendar: "Calendar",
   news: "News",
   glucose: "Glucose",
+  network: "Network",
   wordoftheday: "Word of the Day",
   photos: "Photos",
 };
 
 const DEFAULT_PANELS = {
   left: ["clock", "weather", "wordoftheday"],
-  right: ["glucose", "stocks", "calendar", "news"],
+  right: ["glucose", "network", "stocks", "calendar", "news"],
 };
 
 function buildPanelsFromLayout(widgetLayout) {
@@ -47,6 +48,7 @@ function buildPanelsFromLayout(widgetLayout) {
     clock: "left",
     weather: "left",
     glucose: "right",
+    network: "right",
     stocks: "right",
     calendar: "right",
     news: "right",

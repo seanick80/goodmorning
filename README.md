@@ -26,7 +26,30 @@ A full-stack web dashboard designed for a tablet display in a living room. Shows
 | News | RSS feeds (BBC, NPR, Reuters, AP, Ars Technica, Hacker News) | Every 60 minutes |
 | Photos | Google Photos Picker API | Configurable (15-300s) |
 | Glucose | Dexcom Share API (CGM) | Every 5 minutes |
+| Network | Ping, TCP connect, Orbi router API | Every 30 seconds |
 | Word of the Day | Static JSON dataset (phonics curriculum, grades 1-3) | Every 15 minutes |
+
+## Network widget
+
+Shows whether drops come from the home Wi-Fi or from the link to the streaming services.
+The scheduler probes these targets every 30 seconds while the widget is enabled:
+
+- **Home network:** the Orbi router (default gateway), the Orbi satellite and the TV, by ping.
+- **Streaming:** Netflix, Disney+, Prime Video and Cloudflare as a baseline, by DNS lookup and TCP connect time.
+
+Each row shows the worst status of the last 5 minutes, the latest latency, and an hour of history. Gaps in the line are periods when the target did not answer.
+
+To track which Orbi node the TV uses, set these in the backend `.env`:
+
+```bash
+ORBI_PASSWORD=<router admin password>
+ORBI_HOST=192.168.1.1   # optional, defaults to the default gateway
+ORBI_USER=admin         # optional
+```
+
+Then enter the TV's IP and MAC addresses in **Settings → Network Monitor**. The widget pulses red for 10 minutes after the TV switches node, and pulses faster after 3 or more switches in an hour.
+
+Pings use unprivileged ICMP sockets, so the scheduler needs no extra privileges. `net.ipv4.ping_group_range` must include the service user's group. This is the systemd default on Raspberry Pi OS.
 
 ## Layout
 

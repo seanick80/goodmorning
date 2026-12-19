@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import ClockWidget from "./widgets/ClockWidget";
 import WeatherWidget from "./widgets/WeatherWidget";
 import GlucoseWidget from "./widgets/GlucoseWidget";
+import NetworkWidget from "./widgets/NetworkWidget";
 import StocksWidget from "./widgets/StocksWidget";
 import CalendarWidget from "./widgets/CalendarWidget";
 import NewsWidget from "./widgets/NewsWidget";
@@ -28,6 +29,7 @@ const WIDGET_MAP = {
   clock: ClockWidget,
   weather: WeatherWidget,
   glucose: GlucoseWidget,
+  network: NetworkWidget,
   stocks: StocksWidget,
   calendar: CalendarWidget,
   news: NewsWidget,
@@ -38,6 +40,7 @@ const DEFAULT_PANEL = {
   clock: "left",
   weather: "left",
   glucose: "right",
+  network: "right",
   stocks: "right",
   calendar: "right",
   news: "right",

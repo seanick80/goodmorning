@@ -10,6 +10,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from django_apscheduler.jobstores import DjangoJobStore
 
 from dashboard.jobs import (
+    check_network,
     fetch_glucose,
     fetch_google_calendar,
     fetch_google_photos,
@@ -73,6 +74,17 @@ class Command(BaseCommand):
             trigger=IntervalTrigger(minutes=5),
             id="fetch_glucose",
             max_instances=1,
+            replace_existing=True,
+        )
+
+        # Each run pings LAN hosts for about 20 s, so 30 s keeps coverage high
+        # without runs overlapping.
+        scheduler.add_job(
+            check_network,
+            trigger=IntervalTrigger(seconds=30),
+            id="check_network",
+            max_instances=1,
+            coalesce=True,
             replace_existing=True,
         )
 

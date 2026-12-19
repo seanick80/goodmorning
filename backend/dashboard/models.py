@@ -219,3 +219,35 @@ class GlucoseReading(models.Model):
 
     def __str__(self) -> str:
         return f"{self.value} mg/dL {self.trend_arrow} ({self.recorded_at})"
+
+
+class NetworkProbe(models.Model):
+    """One latency and loss measurement of one network target."""
+
+    class Kind(models.TextChoices):
+        LAN = "lan", "Home network"
+        INTERNET = "internet", "Internet"
+
+    target = models.CharField(max_length=50, help_text="Stable key, e.g. 'tv' or 'netflix'")
+    label = models.CharField(max_length=100)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    rtt_ms = models.FloatField(null=True, blank=True, help_text="Null when unreachable")
+    loss_pct = models.FloatField()
+    dns_ms = models.FloatField(null=True, blank=True)
+    wifi_node = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Orbi node the device was connected to, if known",
+    )
+    wifi_signal = models.IntegerField(null=True, blank=True, help_text="Signal %")
+    checked_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        verbose_name = "Network Probe"
+        verbose_name_plural = "Network Probes"
+        ordering = ["-checked_at"]
+        indexes = [models.Index(fields=["target", "-checked_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.target} {self.rtt_ms} ms {self.loss_pct}% loss ({self.checked_at})"
