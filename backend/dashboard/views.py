@@ -324,6 +324,65 @@ class NetworkView(APIView):
         return Response({"targets": targets, "wifi": wifi})
 
 
+class NetworkHistoryView(APIView):
+    """GET /api/network/history/?hours=24 -- bucketed averages per target, for charts."""
+
+    BUCKET_MINUTES = {24: 5, 168: 30}
+
+    def get(self, request: object) -> Response:
+        try:
+            hours = int(request.query_params.get("hours", 24))
+        except ValueError:
+            hours = 24
+        if hours not in self.BUCKET_MINUTES:
+            hours = 24
+        bucket_s = self.BUCKET_MINUTES[hours] * 60
+        now = datetime.now(tz=timezone.utc)
+        start = now - timedelta(hours=hours)
+        n = int((now - start).total_seconds() // bucket_s) + 1
+
+        sums: dict[str, list] = {}
+        labels: dict[str, tuple[str, str]] = {}
+        rows = NetworkProbe.objects.filter(checked_at__gte=start).values_list(
+            "target", "label", "kind", "checked_at", "rtt_ms", "loss_pct", "router_cpu",
+        )
+        for target, label, kind, at, rtt, loss, cpu in rows.iterator():
+            labels[target] = (label, kind)
+            i = int((at - start).total_seconds() // bucket_s)
+            # Per bucket: rtt sum, rtt count, worst loss, cpu sum, cpu count.
+            b = sums.setdefault(target, [[0.0, 0, None, 0, 0] for _ in range(n)])[i]
+            if rtt is not None:
+                b[0] += rtt
+                b[1] += 1
+            b[2] = loss if b[2] is None else max(b[2], loss)
+            if cpu is not None:
+                b[3] += cpu
+                b[4] += 1
+
+        def avg(total: float, count: int) -> float | None:
+            return round(total / count, 1) if count else None
+
+        series = [
+            {
+                "target": t,
+                "label": labels[t][0],
+                "kind": labels[t][1],
+                "rtt_ms": [avg(b[0], b[1]) for b in buckets],
+                "loss_pct": [b[2] for b in buckets],
+            }
+            for t, buckets in sums.items()
+        ]
+        series.sort(key=lambda s: (s["kind"] != "lan", s["target"]))
+        router = sums.get("router")
+        return Response({
+            "hours": hours,
+            "bucket_minutes": bucket_s // 60,
+            "start": start,
+            "series": series,
+            "router_cpu": [avg(b[3], b[4]) for b in router] if router else [],
+        })
+
+
 class NetworkExportView(APIView):
     """GET /api/network/export.csv?days=7 -- one row per check, one column per measurement."""
 

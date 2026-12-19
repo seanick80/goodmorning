@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import NetworkWidget from "../NetworkWidget";
 
 vi.mock("../../../hooks/useNetwork", () => ({
@@ -7,6 +7,9 @@ vi.mock("../../../hooks/useNetwork", () => ({
 }));
 vi.mock("../../StaleIndicator", () => ({
   default: () => null,
+}));
+vi.mock("../NetworkHistory", () => ({
+  default: () => <div role="dialog">history</div>,
 }));
 
 import { useNetwork } from "../../../hooks/useNetwork";
@@ -142,5 +145,13 @@ describe("NetworkWidget", () => {
     const { container } = render(<NetworkWidget />);
     expect(card(container).className).toMatch(/flapping/);
     expect(screen.getByRole("alert")).toHaveTextContent("4 switches in the last hour");
+  });
+
+  it("opens the history popup from the chart icon", () => {
+    mockData({ targets: [target()], wifi: [] });
+    render(<NetworkWidget />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Show network history"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });
