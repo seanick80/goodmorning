@@ -17,8 +17,8 @@ idna==3.11
 iniconfig==2.3.0
 packaging==26.0
 pluggy==1.6.0
-psycopg==3.3.4
-psycopg-binary==3.3.4; platform_machine != "armv7l" and platform_machine != "aarch64"
+psycopg==3.3.6
+psycopg-binary==3.3.6; platform_machine != "armv7l" and platform_machine != "aarch64"
 Pygments==2.19.2
 pytest==9.0.2
 pytest-django==4.12.0
@@ -39,5 +39,5 @@ django-allauth==65.18.0
 google-api-python-client==2.198.0
 google-auth==2.55.1
 google-auth-httplib2==0.4.0
-google-auth-oauthlib==1.4.0
+google-auth-oauthlib==1.5.0
 PyJWT[crypto]==2.12.1
