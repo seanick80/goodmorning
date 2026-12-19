@@ -14,6 +14,9 @@ from dashboard.models import NetworkProbe
 from dashboard.services.network import (
     ProbeResult,
     cpu_status,
+    netflix_oca_host,
+    probe_streaming,
+    streaming_targets,
     node_name,
     own_wifi,
     probe_status,
@@ -123,6 +126,76 @@ class TestOwnWifi:
             assert own_wifi() is None
 
 
+# ------- Streaming targets -------
+
+
+class TestStreamingTargets:
+    def test_defaults_use_fast_com_for_netflix(self, monkeypatch):
+        monkeypatch.delenv("NETWORK_TARGETS", raising=False)
+        targets = streaming_targets()
+        assert list(targets) == ["netflix", "disney", "prime", "cloudflare"]
+        assert targets["netflix"] == ("Netflix", "fast.com")
+
+    def test_reads_env_and_skips_bad_entries(self, monkeypatch):
+        monkeypatch.setenv("NETWORK_TARGETS", " abc|ABC iview|iview.abc.net.au , broken , yt|YouTube|www.youtube.com")
+        assert streaming_targets() == {
+            "abc": ("ABC iview", "iview.abc.net.au"),
+            "yt": ("YouTube", "www.youtube.com"),
+        }
+
+
+class TestNetflixServer:
+    PAGE = '<html><script src="/app-abc123.js"></script></html>'
+    SCRIPT = 'x={token:"T0KEN",urlCount:5}'
+    API = '{"targets":[{"url":"https://ipv4-c010-mel002-m2-isp.1.oca.nflxvideo.net/speedtest?c=au"}]}'
+
+    def _urlopen(self, calls):
+        import io
+
+        def fake(req, timeout):
+            calls.append(req.full_url)
+            body = self.PAGE if req.full_url == "https://fast.com/" else (
+                self.SCRIPT if "app-" in req.full_url else self.API)
+            return io.BytesIO(body.encode())
+        return fake
+
+    def test_finds_and_caches_the_open_connect_host(self, monkeypatch):
+        import dashboard.services.network as network
+
+        monkeypatch.setattr(network, "_oca_cache", None)
+        calls = []
+        with patch("urllib.request.urlopen", side_effect=self._urlopen(calls)):
+            assert netflix_oca_host() == "ipv4-c010-mel002-m2-isp.1.oca.nflxvideo.net"
+            assert netflix_oca_host() == "ipv4-c010-mel002-m2-isp.1.oca.nflxvideo.net"
+        assert len(calls) == 3
+        assert "token=T0KEN" in calls[2]
+
+    def test_none_when_fast_com_changes(self, monkeypatch):
+        import io
+        import dashboard.services.network as network
+
+        monkeypatch.setattr(network, "_oca_cache", None)
+        with patch("urllib.request.urlopen", return_value=io.BytesIO(b"<html></html>")):
+            assert netflix_oca_host() is None
+
+    def test_probe_uses_the_video_server(self):
+        with (
+            patch("dashboard.services.network.netflix_oca_host", return_value="oca.example"),
+            patch("dashboard.services.network.tcp_probe", return_value=ProbeResult(30.0, 0.0)) as probe,
+        ):
+            assert probe_streaming("Netflix", "fast.com") == ("Netflix", ProbeResult(30.0, 0.0))
+        probe.assert_called_once_with("oca.example")
+
+    def test_probe_falls_back_to_the_website(self):
+        with (
+            patch("dashboard.services.network.netflix_oca_host", return_value=None),
+            patch("dashboard.services.network.tcp_probe", return_value=ProbeResult(30.0, 0.0)) as probe,
+        ):
+            label, _ = probe_streaming("Netflix", "fast.com")
+        assert label == "Netflix (website)"
+        probe.assert_called_once_with("www.netflix.com")
+
+
 # ------- Probes -------
 
 
@@ -165,7 +238,7 @@ class TestCheckNetworkJob:
         with (
             patch("dashboard.jobs.default_gateway", return_value="192.168.1.1"),
             patch("dashboard.jobs.ping_host", return_value=ProbeResult(3.0, 0.0)),
-            patch("dashboard.jobs.tcp_probe", return_value=ProbeResult(25.0, 0.0, 8.0)),
+            patch("dashboard.jobs.probe_streaming", side_effect=lambda label, host: (label, ProbeResult(25.0, 0.0, 8.0))),
             patch("dashboard.jobs.orbi_wifi_node", return_value=("Orbi satellite", 62)) as orbi,
             patch("dashboard.jobs.own_wifi", return_value=("Orbi router", 80)),
             patch("dashboard.jobs.orbi_system_load", return_value=(100, 69)),
@@ -187,7 +260,7 @@ class TestCheckNetworkJob:
         with (
             patch("dashboard.jobs.default_gateway", return_value=None),
             patch("dashboard.jobs.ping_host", return_value=ProbeResult(3.0, 0.0)),
-            patch("dashboard.jobs.tcp_probe", return_value=ProbeResult(25.0, 0.0, 8.0)),
+            patch("dashboard.jobs.probe_streaming", side_effect=lambda label, host: (label, ProbeResult(25.0, 0.0, 8.0))),
             patch("dashboard.jobs.orbi_wifi_node", side_effect=RuntimeError("login failed")),
             patch("dashboard.jobs.orbi_system_load", return_value=None),
             patch("dashboard.jobs.own_wifi", return_value=None),
@@ -204,7 +277,7 @@ class TestCheckNetworkJob:
             )
         with (
             patch("dashboard.jobs.default_gateway", return_value=None),
-            patch("dashboard.jobs.tcp_probe", return_value=ProbeResult(25.0, 0.0, 8.0)),
+            patch("dashboard.jobs.probe_streaming", side_effect=lambda label, host: (label, ProbeResult(25.0, 0.0, 8.0))),
             patch("dashboard.jobs.orbi_wifi_node", return_value=None),
             patch("dashboard.jobs.orbi_system_load", return_value=None),
             patch("dashboard.jobs.own_wifi", return_value=None),

@@ -17,13 +17,13 @@ from dashboard.models import (
 )
 from dashboard.services.network import (
     RETENTION_DAYS,
-    STREAMING_TARGETS,
     default_gateway,
     orbi_system_load,
     orbi_wifi_node,
     own_wifi,
     ping_host,
-    tcp_probe,
+    probe_streaming,
+    streaming_targets,
 )
 from dashboard.services.news import fetch_news_headlines
 from dashboard.services.stocks import fetch_stock_quote
@@ -321,14 +321,16 @@ def check_network() -> None:
     lan_targets = {k: v for k, v in lan_targets.items() if v[1]}
     tv_mac = settings_.get("tv_mac", "").strip()
 
-    with ThreadPoolExecutor(max_workers=len(lan_targets) + len(STREAMING_TARGETS) + 2) as pool:
+    internet_targets = streaming_targets()
+
+    with ThreadPoolExecutor(max_workers=len(lan_targets) + len(internet_targets) + 2) as pool:
         futures = {
-            key: (label, NetworkProbe.Kind.LAN, pool.submit(ping_host, host))
+            key: (NetworkProbe.Kind.LAN, pool.submit(lambda l=label, h=host: (l, ping_host(h))))
             for key, (label, host) in lan_targets.items()
         }
         futures.update({
-            key: (label, NetworkProbe.Kind.INTERNET, pool.submit(tcp_probe, host))
-            for key, (label, host) in STREAMING_TARGETS.items()
+            key: (NetworkProbe.Kind.INTERNET, pool.submit(probe_streaming, label, host))
+            for key, (label, host) in internet_targets.items()
         })
         own_future = pool.submit(own_wifi)
         # One thread for both Orbi calls: they share one logged-in session.
@@ -347,9 +349,9 @@ def check_network() -> None:
         logger.exception("Failed to read from the Orbi router")
 
     probes = []
-    for key, (label, kind, future) in futures.items():
+    for key, (kind, future) in futures.items():
         try:
-            result = future.result()
+            label, result = future.result()
         except Exception:
             logger.exception("Network probe %s failed", key)
             continue

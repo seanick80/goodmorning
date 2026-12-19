@@ -346,7 +346,7 @@ class NetworkExportView(APIView):
         import os
         from zoneinfo import ZoneInfo
 
-        from .services.network import RETENTION_DAYS, STREAMING_TARGETS
+        from .services.network import RETENTION_DAYS, streaming_targets
 
         # Django sets TZ to its UTC TIME_ZONE, so read the Pi's own zone from disk.
         try:
@@ -360,11 +360,12 @@ class NetworkExportView(APIView):
             days = 7
         since = datetime.now(tz=timezone.utc) - timedelta(days=days)
 
-        targets = ["router", "satellite", "tv", *STREAMING_TARGETS]
+        internet = list(streaming_targets())
+        targets = ["router", "satellite", "tv", *internet]
         columns = ["checked_at"]
         for t in targets:
             columns += [f"{t}_ms", f"{t}_loss_pct"]
-        columns += [f"{t}_dns_ms" for t in STREAMING_TARGETS]
+        columns += [f"{t}_dns_ms" for t in internet]
         columns += ["pi_node", "pi_signal", "tv_node", "tv_signal", "router_cpu", "router_mem"]
 
         rows: dict = {}

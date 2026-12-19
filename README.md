@@ -35,7 +35,15 @@ Shows whether drops come from the home Wi-Fi or from the link to the streaming s
 The scheduler probes these targets every 30 seconds while the widget is enabled:
 
 - **Home network:** the Orbi router (default gateway), the Orbi satellite and the TV, by ping.
-- **Streaming:** Netflix, Disney+, Prime Video and Cloudflare as a baseline, by DNS lookup and TCP connect time.
+- **Streaming:** by DNS lookup and TCP connect time. The default targets are Netflix, Disney+, Prime Video and Cloudflare as a baseline.
+
+Netflix is probed at the Open Connect video server that fast.com assigns to this connection, so it measures the real video path. The server is looked up once an hour. If fast.com cannot be reached, the row probes `www.netflix.com` and its label says "(website)". Disney+ and Prime Video publish no way to find their video servers, so their rows measure the CDN edge (Akamai and CloudFront) that serves their websites.
+
+To choose the targets, set `NETWORK_TARGETS` in the backend `.env` as comma-separated `key|Label|host` entries. A host of `fast.com` means the Netflix video server. The key names the target in the database and the CSV export, so keep a key unchanged to keep its history.
+
+```bash
+NETWORK_TARGETS=netflix|Netflix|fast.com,disney|Disney+|www.disneyplus.com,abc|ABC iview|iview.abc.net.au,cloudflare|Cloudflare (baseline)|1.1.1.1
+```
 
 Each row shows the worst status of the last 5 minutes, the latest latency, and an hour of history. Gaps in the line are periods when the target did not answer.
 

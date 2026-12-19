@@ -12,12 +12,30 @@ from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
-STREAMING_TARGETS = {
-    "netflix": ("Netflix", "www.netflix.com"),
-    "disney": ("Disney+", "www.disneyplus.com"),
-    "prime": ("Prime Video", "www.primevideo.com"),
-    "cloudflare": ("Cloudflare (baseline)", "1.1.1.1"),
-}
+# `key|Label|host`, comma-separated. A host of `fast.com` means the Netflix
+# Open Connect server that fast.com assigns to this connection.
+DEFAULT_TARGETS = (
+    "netflix|Netflix|fast.com,"
+    "disney|Disney+|www.disneyplus.com,"
+    "prime|Prime Video|www.primevideo.com,"
+    "cloudflare|Cloudflare (baseline)|1.1.1.1"
+)
+FAST_COM = "fast.com"
+OCA_CACHE_S = 3600
+
+
+def streaming_targets() -> dict[str, tuple[str, str]]:
+    """Return {key: (label, host)} from `NETWORK_TARGETS`, or the defaults."""
+    raw = os.environ.get("NETWORK_TARGETS", "").strip() or DEFAULT_TARGETS
+    targets = {}
+    for entry in raw.split(","):
+        parts = [p.strip() for p in entry.split("|")]
+        if len(parts) != 3 or not all(parts):
+            logger.warning("Ignoring NETWORK_TARGETS entry %r: expected key|Label|host", entry)
+            continue
+        key, label, host = parts
+        targets[key] = (label, host)
+    return targets
 
 
 @dataclass
@@ -131,6 +149,58 @@ def tcp_probe(host: str, port: int = 443, attempts: int = 5, timeout: float = 2.
     loss = 100.0 * (attempts - len(rtts)) / attempts
     rtt = round(statistics.median(rtts), 1) if rtts else None
     return ProbeResult(rtt_ms=rtt, loss_pct=round(loss, 1), dns_ms=round(dns_ms, 1))
+
+
+_oca_cache: tuple[float, str] | None = None
+
+
+def netflix_oca_host() -> str | None:
+    """Return the first Open Connect host fast.com assigns to this connection, cached for an hour.
+
+    fast.com's page embeds an API token in its app script. Its API lists the
+    Netflix video servers for the caller, so probing one measures the real
+    video path rather than the www.netflix.com website.
+    """
+    global _oca_cache
+    if _oca_cache and time.monotonic() - _oca_cache[0] < OCA_CACHE_S:
+        return _oca_cache[1]
+
+    import json
+    import re
+    import urllib.parse
+    import urllib.request
+
+    def get(url: str) -> str:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.read().decode()
+
+    try:
+        script = re.search(r'<script src="(/app-[^"]+\.js)"', get("https://fast.com/")).group(1)
+        token = re.search(r'token:"([A-Za-z0-9]+)"', get("https://fast.com" + script)).group(1)
+        data = json.loads(get(
+            f"https://api.fast.com/netflix/speedtest/v2?https=true&token={token}&urlCount=1"
+        ))
+        host = urllib.parse.urlparse(data["targets"][0]["url"]).hostname
+    except (OSError, AttributeError, KeyError, IndexError, ValueError):
+        logger.warning("Could not get a Netflix server from fast.com")
+        return None
+    _oca_cache = (time.monotonic(), host)
+    return host
+
+
+def probe_streaming(label: str, host: str) -> tuple[str, ProbeResult]:
+    """Probe one streaming target, resolving `fast.com` to a Netflix video server.
+
+    Returns the label to record, which says when the website stood in for the
+    video server.
+    """
+    if host == FAST_COM:
+        oca = netflix_oca_host()
+        if oca is None:
+            return f"{label} (website)", tcp_probe("www.netflix.com")
+        return label, tcp_probe(oca)
+    return label, tcp_probe(host)
 
 
 _orbi = None
