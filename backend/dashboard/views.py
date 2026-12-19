@@ -336,6 +336,61 @@ class NetworkView(APIView):
         return Response({"targets": targets, "wifi": wifi, "router_load": router_load})
 
 
+class NetworkExportView(APIView):
+    """GET /api/network/export.csv?days=7 -- one row per check, one column per measurement."""
+
+    def get(self, request: object) -> HttpResponse:
+        import csv
+        import io
+
+        import os
+        from zoneinfo import ZoneInfo
+
+        from .services.network import RETENTION_DAYS, STREAMING_TARGETS
+
+        # Django sets TZ to its UTC TIME_ZONE, so read the Pi's own zone from disk.
+        try:
+            local_zone = ZoneInfo(os.path.realpath("/etc/localtime").split("zoneinfo/", 1)[1])
+        except (IndexError, ValueError, OSError):
+            local_zone = timezone.utc
+
+        try:
+            days = min(max(int(request.query_params.get("days", 7)), 1), RETENTION_DAYS)
+        except ValueError:
+            days = 7
+        since = datetime.now(tz=timezone.utc) - timedelta(days=days)
+
+        targets = ["router", "satellite", "tv", *STREAMING_TARGETS]
+        columns = ["checked_at"]
+        for t in targets:
+            columns += [f"{t}_ms", f"{t}_loss_pct"]
+        columns += [f"{t}_dns_ms" for t in STREAMING_TARGETS]
+        columns += ["pi_node", "pi_signal", "tv_node", "tv_signal", "router_cpu", "router_mem"]
+
+        rows: dict = {}
+        for p in NetworkProbe.objects.filter(checked_at__gte=since).order_by("checked_at"):
+            row = rows.setdefault(p.checked_at, {
+                "checked_at": p.checked_at.astimezone(local_zone).strftime("%Y-%m-%d %H:%M:%S"),
+            })
+            row[f"{p.target}_ms"] = p.rtt_ms
+            row[f"{p.target}_loss_pct"] = p.loss_pct
+            if p.dns_ms is not None:
+                row[f"{p.target}_dns_ms"] = p.dns_ms
+            if p.target == "router":
+                row.update(pi_node=p.wifi_node, pi_signal=p.wifi_signal,
+                           router_cpu=p.router_cpu, router_mem=p.router_mem)
+            elif p.target == "tv":
+                row.update(tv_node=p.wifi_node, tv_signal=p.wifi_signal)
+
+        out = io.StringIO()
+        writer = csv.DictWriter(out, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows.values())
+        response = HttpResponse(out.getvalue(), content_type="text/csv")
+        response["Content-Disposition"] = f'attachment; filename="network-{days}d.csv"'
+        return response
+
+
 class GeocodeView(APIView):
     """GET /api/geocode/?q=hobart -- search cities by name."""
 

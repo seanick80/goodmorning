@@ -22,7 +22,7 @@ from dashboard.services.network import (
     worst_status,
 )
 
-from .conftest import UserDashboardFactory
+from .conftest import UserDashboardFactory, UserFactory
 
 NOW = datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc)
 
@@ -195,12 +195,13 @@ class TestCheckNetworkJob:
             check_network()
         assert NetworkProbe.objects.get(target="tv").wifi_node == ""
 
-    def test_purges_old_probes(self):
+    def test_purges_probes_past_retention(self):
         UserDashboardFactory(widget_layout=_network_widget())
-        NetworkProbe.objects.create(
-            target="netflix", label="Netflix", kind="internet", rtt_ms=20, loss_pct=0,
-            checked_at=datetime.now(tz=timezone.utc) - timedelta(hours=25),
-        )
+        for age in (timedelta(days=29), timedelta(days=31)):
+            NetworkProbe.objects.create(
+                target="netflix", label="Netflix", kind="internet", rtt_ms=20, loss_pct=0,
+                checked_at=datetime.now(tz=timezone.utc) - age,
+            )
         with (
             patch("dashboard.jobs.default_gateway", return_value=None),
             patch("dashboard.jobs.tcp_probe", return_value=ProbeResult(25.0, 0.0, 8.0)),
@@ -209,10 +210,19 @@ class TestCheckNetworkJob:
             patch("dashboard.jobs.own_wifi", return_value=None),
         ):
             check_network()
-        assert NetworkProbe.objects.filter(target="netflix").count() == 1
+        assert NetworkProbe.objects.filter(target="netflix").count() == 2
 
 
 # ------- API -------
+
+
+@pytest.mark.django_db
+def test_dashboard_accepts_network_widget():
+    UserDashboardFactory(user=UserFactory(is_superuser=True, username="admin"))
+    layout = [{"widget": "network", "enabled": True, "panel": "right", "position": 0,
+               "settings": {"tv_host": "192.168.1.50"}}]
+    response = APIClient().patch("/api/dashboard/", data={"widget_layout": layout}, format="json")
+    assert response.status_code == 200
 
 
 @pytest.mark.django_db
@@ -269,3 +279,35 @@ class TestNetworkView:
         assert wifi["roam_count_hour"] == 3
         assert wifi["flapping"] is True
         assert wifi["recent_roam"] is False
+
+
+@pytest.mark.django_db
+class TestNetworkExport:
+    def _probe(self, at, target, **kwargs):
+        defaults = {"label": target, "kind": "lan", "rtt_ms": 3.0, "loss_pct": 0.0}
+        defaults.update(kwargs)
+        NetworkProbe.objects.create(target=target, checked_at=at, **defaults)
+
+    def test_one_row_per_check(self):
+        at = datetime.now(tz=timezone.utc) - timedelta(minutes=5)
+        self._probe(at, "router", rtt_ms=89.2, wifi_node="Orbi satellite", wifi_signal=70, router_cpu=100)
+        self._probe(at, "netflix", kind="internet", rtt_ms=31.0, dns_ms=114.0)
+        self._probe(at + timedelta(seconds=30), "router", rtt_ms=80.0)
+        self._probe(datetime.now(tz=timezone.utc) - timedelta(days=9), "router")
+
+        response = APIClient().get("/api/network/export.csv?days=7")
+        assert response.status_code == 200
+        assert response["Content-Type"] == "text/csv"
+        import csv
+        rows = list(csv.DictReader(response.content.decode().splitlines()))
+        assert len(rows) == 2
+        assert rows[0]["router_ms"] == "89.2"
+        assert rows[0]["netflix_dns_ms"] == "114.0"
+        assert rows[0]["pi_node"] == "Orbi satellite"
+        assert rows[0]["router_cpu"] == "100"
+        assert rows[1]["router_ms"] == "80.0"
+
+    def test_days_is_clamped(self):
+        response = APIClient().get("/api/network/export.csv?days=999")
+        assert response["Content-Disposition"] == 'attachment; filename="network-30d.csv"'
+

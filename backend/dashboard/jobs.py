@@ -16,6 +16,7 @@ from dashboard.models import (
     WeatherCache,
 )
 from dashboard.services.network import (
+    RETENTION_DAYS,
     STREAMING_TARGETS,
     default_gateway,
     orbi_system_load,
@@ -368,5 +369,5 @@ def check_network() -> None:
         probes.append(probe)
     NetworkProbe.objects.bulk_create(probes)
 
-    cutoff = checked_at - timedelta(hours=24)
+    cutoff = checked_at - timedelta(days=RETENTION_DAYS)
     NetworkProbe.objects.filter(checked_at__lt=cutoff).delete()

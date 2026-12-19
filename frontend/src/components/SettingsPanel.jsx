@@ -366,6 +366,12 @@ function NetworkSettings() {
       <button type="button" onClick={handleSave} className={styles.actionButton}>
         Save Network Settings
       </button>
+      <p>
+        Download history as CSV:{" "}
+        <a href="/api/network/export.csv?days=1">1 day</a>,{" "}
+        <a href="/api/network/export.csv?days=7">7 days</a>,{" "}
+        <a href="/api/network/export.csv?days=30">30 days</a>
+      </p>
     </div>
   );
 }
