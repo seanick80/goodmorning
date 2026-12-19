@@ -33,7 +33,9 @@ function target(overrides) {
 
 function wifi(overrides) {
   return {
-    node: "RBS50",
+    target: "tv",
+    device: "TV",
+    node: "Orbi satellite",
     signal: 62,
     roams: [],
     roam_count_hour: 0,
@@ -70,23 +72,34 @@ describe("NetworkWidget", () => {
         target(),
         target({ target: "netflix", label: "Netflix", kind: "internet", status: "red", rtt_ms: null }),
       ],
-      tv_wifi: wifi(),
+      wifi: [wifi()],
     });
     render(<NetworkWidget />);
     expect(screen.getByText("4 ms")).toBeInTheDocument();
-    expect(screen.getByText(/via RBS50/)).toBeInTheDocument();
+    expect(screen.getByText(/via Orbi satellite · 62%/)).toBeInTheDocument();
     expect(screen.getByText("down")).toBeInTheDocument();
     expect(screen.getByLabelText("red")).toBeInTheDocument();
   });
 
+  it("shows router CPU and memory when reported", () => {
+    mockData({
+      targets: [target()],
+      wifi: [],
+      router_load: { cpu: 100, mem: 69, status: "red", history: [100, 100] },
+    });
+    render(<NetworkWidget />);
+    expect(screen.getByText("100%")).toBeInTheDocument();
+    expect(screen.getByText("memory 69%")).toBeInTheDocument();
+  });
+
   it("shows loss alongside latency", () => {
-    mockData({ targets: [target({ loss_pct: 15, status: "yellow" })], tv_wifi: wifi() });
+    mockData({ targets: [target({ loss_pct: 15, status: "yellow" })], wifi: [wifi()] });
     render(<NetworkWidget />);
     expect(screen.getByText("4 ms · 15% loss")).toBeInTheDocument();
   });
 
   it("does not flash without a roam", () => {
-    mockData({ targets: [target()], tv_wifi: wifi() });
+    mockData({ targets: [target()], wifi: [wifi()] });
     const { container } = render(<NetworkWidget />);
     expect(card(container).className).not.toMatch(/flash|flapping/);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -95,25 +108,47 @@ describe("NetworkWidget", () => {
   it("flashes after a recent roam", () => {
     mockData({
       targets: [target()],
-      tv_wifi: wifi({
-        recent_roam: true,
-        roam_count_hour: 1,
-        roams: [{ at: NOW, from: "Orbi router", to: "RBS50" }],
-      }),
+      wifi: [
+        wifi({
+          recent_roam: true,
+          roam_count_hour: 1,
+          roams: [{ at: NOW, from: "Orbi router", to: "Orbi satellite" }],
+        }),
+      ],
     });
     const { container } = render(<NetworkWidget />);
     expect(card(container).className).toMatch(/flash/);
-    expect(screen.getByRole("alert")).toHaveTextContent("TV switched Orbi router → RBS50 0 min ago");
+    expect(screen.getByRole("alert")).toHaveTextContent("TV switched Orbi router → Orbi satellite 0 min ago");
+  });
+
+  it("names the Pi on its router row and in its alert", () => {
+    mockData({
+      targets: [target({ target: "router", label: "Orbi router" })],
+      wifi: [
+        wifi({
+          target: "router",
+          device: "Pi",
+          signal: 70,
+          recent_roam: true,
+          roams: [{ at: NOW, from: "Orbi router", to: "Orbi satellite" }],
+        }),
+      ],
+    });
+    render(<NetworkWidget />);
+    expect(screen.getByText(/Pi via Orbi satellite · 70%/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Pi switched Orbi router → Orbi satellite");
   });
 
   it("flashes faster and counts switches when flapping", () => {
     mockData({
       targets: [target()],
-      tv_wifi: wifi({
-        flapping: true,
-        roam_count_hour: 4,
-        roams: [{ at: NOW, from: "A", to: "B" }],
-      }),
+      wifi: [
+        wifi({
+          flapping: true,
+          roam_count_hour: 4,
+          roams: [{ at: NOW, from: "A", to: "B" }],
+        }),
+      ],
     });
     const { container } = render(<NetworkWidget />);
     expect(card(container).className).toMatch(/flapping/);

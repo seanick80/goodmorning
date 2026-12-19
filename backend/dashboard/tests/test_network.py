@@ -13,6 +13,9 @@ from dashboard.jobs import check_network
 from dashboard.models import NetworkProbe
 from dashboard.services.network import (
     ProbeResult,
+    cpu_status,
+    node_name,
+    own_wifi,
     probe_status,
     tcp_probe,
     wifi_roams,
@@ -49,6 +52,10 @@ class TestProbeStatus:
     def test_thresholds(self, kind, rtt, loss, dns, expected):
         assert probe_status(kind, rtt, loss, dns) == expected
 
+    @pytest.mark.parametrize(("cpu", "expected"), [(None, "green"), (40, "green"), (80, "yellow"), (100, "red")])
+    def test_cpu_status(self, cpu, expected):
+        assert cpu_status(cpu) == expected
+
     def test_worst_status(self):
         assert worst_status(["green", "red", "yellow"]) == "red"
         assert worst_status([]) == "green"
@@ -75,6 +82,45 @@ class TestWifiRoams:
     def test_ignores_change_after_long_gap(self):
         samples = [(NOW, "A"), (NOW + timedelta(minutes=30), "B")]
         assert wifi_roams(samples) == []
+
+
+# ------- Wi-Fi nodes -------
+
+
+class TestNodeName:
+    def test_router_radio_matches_gateway_prefix(self):
+        assert node_name("02:00:00:00:01:98", "02:00:00:00:01:96") == "Orbi router"
+
+    def test_other_prefix_is_satellite(self):
+        assert node_name("02:00:00:00:02:18", "02:00:00:00:01:96") == "Orbi satellite"
+
+
+class TestOwnWifi:
+    NMCLI = (
+        "no:E0\\:C2\\:50\\:E7\\:EE\\:0E:95\n"
+        "yes:E0\\:C2\\:50\\:E7\\:EE\\:18:70\n"
+        "no:E0\\:C2\\:50\\:E7\\:3C\\:98:65\n"
+    )
+
+    def _run(self, stdout):
+        return patch(
+            "dashboard.services.network.subprocess.run",
+            return_value=type("R", (), {"stdout": stdout})(),
+        )
+
+    def test_reads_active_access_point(self):
+        with self._run(self.NMCLI), patch(
+            "dashboard.services.network._arp_mac", return_value="02:00:00:00:01:96"
+        ):
+            assert own_wifi() == ("Orbi satellite", 70)
+
+    def test_none_when_not_on_wifi(self):
+        with self._run("no:E0\\:C2\\:50\\:E7\\:EE\\:0E:95\n"):
+            assert own_wifi() is None
+
+    def test_none_without_nmcli(self):
+        with patch("dashboard.services.network.subprocess.run", side_effect=FileNotFoundError):
+            assert own_wifi() is None
 
 
 # ------- Probes -------
@@ -120,7 +166,9 @@ class TestCheckNetworkJob:
             patch("dashboard.jobs.default_gateway", return_value="192.168.1.1"),
             patch("dashboard.jobs.ping_host", return_value=ProbeResult(3.0, 0.0)),
             patch("dashboard.jobs.tcp_probe", return_value=ProbeResult(25.0, 0.0, 8.0)),
-            patch("dashboard.jobs.orbi_wifi_node", return_value=("RBS50", 62)) as orbi,
+            patch("dashboard.jobs.orbi_wifi_node", return_value=("Orbi satellite", 62)) as orbi,
+            patch("dashboard.jobs.own_wifi", return_value=("Orbi router", 80)),
+            patch("dashboard.jobs.orbi_system_load", return_value=(100, 69)),
         ):
             check_network()
 
@@ -128,7 +176,10 @@ class TestCheckNetworkJob:
         targets = set(NetworkProbe.objects.values_list("target", flat=True))
         assert targets == {"router", "tv", "netflix", "disney", "prime", "cloudflare"}
         tv = NetworkProbe.objects.get(target="tv")
-        assert (tv.wifi_node, tv.wifi_signal) == ("RBS50", 62)
+        assert (tv.wifi_node, tv.wifi_signal) == ("Orbi satellite", 62)
+        router = NetworkProbe.objects.get(target="router")
+        assert (router.wifi_node, router.wifi_signal) == ("Orbi router", 80)
+        assert (router.router_cpu, router.router_mem) == (100, 69)
         assert NetworkProbe.objects.get(target="netflix").dns_ms == 8.0
 
     def test_orbi_failure_still_records_pings(self):
@@ -138,6 +189,8 @@ class TestCheckNetworkJob:
             patch("dashboard.jobs.ping_host", return_value=ProbeResult(3.0, 0.0)),
             patch("dashboard.jobs.tcp_probe", return_value=ProbeResult(25.0, 0.0, 8.0)),
             patch("dashboard.jobs.orbi_wifi_node", side_effect=RuntimeError("login failed")),
+            patch("dashboard.jobs.orbi_system_load", return_value=None),
+            patch("dashboard.jobs.own_wifi", return_value=None),
         ):
             check_network()
         assert NetworkProbe.objects.get(target="tv").wifi_node == ""
@@ -152,6 +205,8 @@ class TestCheckNetworkJob:
             patch("dashboard.jobs.default_gateway", return_value=None),
             patch("dashboard.jobs.tcp_probe", return_value=ProbeResult(25.0, 0.0, 8.0)),
             patch("dashboard.jobs.orbi_wifi_node", return_value=None),
+            patch("dashboard.jobs.orbi_system_load", return_value=None),
+            patch("dashboard.jobs.own_wifi", return_value=None),
         ):
             check_network()
         assert NetworkProbe.objects.filter(target="netflix").count() == 1
@@ -184,20 +239,33 @@ class TestNetworkView:
         assert tv["rtt_ms"] == 3.0
         assert len(tv["history"]) == 2
 
+    def test_no_wifi_entries_without_nodes(self):
+        self._probe(0)
+        data = APIClient().get("/api/network/").json()
+        assert data["wifi"] == []
+        assert data["router_load"] is None
+
+    def test_router_load(self):
+        self._probe(3, target="router", router_cpu=100, router_mem=70)
+        self._probe(0, target="router", router_cpu=40, router_mem=69)
+        load = APIClient().get("/api/network/").json()["router_load"]
+        assert load == {"cpu": 40, "mem": 69, "status": "red", "history": [100, 40]}
+
     def test_recent_roam_sets_flags(self):
         self._probe(2, node="Orbi router")
-        self._probe(1.5, node="RBS50")
-        data = APIClient().get("/api/network/").json()
-        wifi = data["tv_wifi"]
-        assert wifi["node"] == "RBS50"
+        self._probe(1.5, node="Orbi satellite")
+        [wifi] = APIClient().get("/api/network/").json()["wifi"]
+        assert wifi["device"] == "TV"
+        assert wifi["node"] == "Orbi satellite"
         assert wifi["recent_roam"] is True
         assert wifi["flapping"] is False
         assert wifi["roam_count_hour"] == 1
 
     def test_repeated_roams_are_flapping(self):
         for i, node in enumerate(["A", "B", "A", "B"]):
-            self._probe(50 - i * 0.5, node=node)
-        wifi = APIClient().get("/api/network/").json()["tv_wifi"]
+            self._probe(50 - i * 0.5, target="router", node=node)
+        [wifi] = APIClient().get("/api/network/").json()["wifi"]
+        assert wifi["device"] == "Pi"
         assert wifi["roam_count_hour"] == 3
         assert wifi["flapping"] is True
         assert wifi["recent_roam"] is False

@@ -3,13 +3,13 @@ import StaleIndicator from "../StaleIndicator";
 import WidgetCard from "../WidgetCard";
 import styles from "./NetworkWidget.module.css";
 
-function Sparkline({ history }) {
+function Sparkline({ history, ceiling }) {
   if (!history || history.length < 2) return <span />;
 
   const width = 64;
   const height = 16;
   const rtts = history.map((h) => h.rtt_ms).filter((v) => v != null);
-  const max = Math.max(...rtts, 1);
+  const max = ceiling ?? Math.max(...rtts, 1);
   const x = (i) => (i / (history.length - 1)) * width;
   const y = (v) => height - 1 - (v / max) * (height - 2);
 
@@ -48,15 +48,14 @@ function minutesAgo(iso) {
 }
 
 function TargetRow({ target, wifi }) {
-  const isTv = target.target === "tv" && wifi?.node;
   return (
     <li className={styles.row} data-testid={`network-row-${target.target}`}>
       <span className={`${styles.dot} ${styles[target.status]}`} aria-label={target.status} />
       <span className={styles.label}>
         {target.label}
-        {isTv && (
+        {wifi?.node && (
           <span className={styles.detail}>
-            via {wifi.node}
+            {wifi.device === "TV" ? "" : `${wifi.device} `}via {wifi.node}
             {wifi.signal != null && ` · ${wifi.signal}%`}
           </span>
         )}
@@ -67,12 +66,25 @@ function TargetRow({ target, wifi }) {
   );
 }
 
+function RouterLoadRow({ load }) {
+  return (
+    <li className={styles.row} data-testid="network-row-router-load">
+      <span className={`${styles.dot} ${styles[load.status]}`} aria-label={load.status} />
+      <span className={styles.label}>
+        Router CPU
+        {load.mem != null && <span className={styles.detail}>memory {load.mem}%</span>}
+      </span>
+      <span className={styles.metric}>{load.cpu}%</span>
+      <Sparkline history={load.history.map((v) => ({ rtt_ms: v, loss_pct: 0 }))} ceiling={100} />
+    </li>
+  );
+}
+
 function RoamAlert({ wifi }) {
-  if (!wifi?.recent_roam && !wifi?.flapping) return null;
   const last = wifi.roams[wifi.roams.length - 1];
   return (
     <div className={styles.alert} role="alert">
-      {last && `TV switched ${last.from} → ${last.to} ${minutesAgo(last.at)} min ago`}
+      {last && `${wifi.device} switched ${last.from} → ${last.to} ${minutesAgo(last.at)} min ago`}
       {wifi.flapping && ` · ${wifi.roam_count_hour} switches in the last hour`}
     </div>
   );
@@ -97,11 +109,18 @@ export default function NetworkWidget() {
     );
   }
 
-  const { targets, tv_wifi: wifi } = data;
+  const { targets } = data;
+  const wifi = data.wifi ?? [];
+  const wifiByTarget = Object.fromEntries(wifi.map((w) => [w.target, w]));
+  const alerting = wifi.filter((w) => w.recent_roam || w.flapping);
   const lan = targets.filter((t) => t.kind === "lan");
   const internet = targets.filter((t) => t.kind !== "lan");
   const latest = targets.reduce((a, t) => (t.checked_at > a ? t.checked_at : a), "");
-  const cardClass = wifi?.flapping ? styles.flapping : wifi?.recent_roam ? styles.flash : "";
+  const cardClass = alerting.some((w) => w.flapping)
+    ? styles.flapping
+    : alerting.length
+      ? styles.flash
+      : "";
 
   return (
     <WidgetCard
@@ -109,11 +128,14 @@ export default function NetworkWidget() {
       titleExtra={<StaleIndicator fetchedAt={latest} thresholdMinutes={3} />}
       className={cardClass}
     >
-      <RoamAlert wifi={wifi} />
+      {alerting.map((w) => (
+        <RoamAlert key={w.target} wifi={w} />
+      ))}
       <ul className={styles.rows}>
         {lan.map((t) => (
-          <TargetRow key={t.target} target={t} wifi={wifi} />
+          <TargetRow key={t.target} target={t} wifi={wifiByTarget[t.target]} />
         ))}
+        {data.router_load && <RouterLoadRow load={data.router_load} />}
       </ul>
       {internet.length > 0 && <div className={styles.divider}>Streaming</div>}
       <ul className={styles.rows}>

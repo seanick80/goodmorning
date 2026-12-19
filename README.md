@@ -39,7 +39,9 @@ The scheduler probes these targets every 30 seconds while the widget is enabled:
 
 Each row shows the worst status of the last 5 minutes, the latest latency, and an hour of history. Gaps in the line are periods when the target did not answer.
 
-To track which Orbi node the TV uses, set these in the backend `.env`:
+When the Pi is on Wi-Fi, the widget shows which Orbi node the Pi uses, from `nmcli`. This needs no password. An Orbi node's radios share the first five octets of its MAC address, so the widget names the router and satellite without setup, and a band change on one node does not count as a swap.
+
+To also track the TV's node and the router's CPU and memory, set these in the backend `.env`:
 
 ```bash
 ORBI_PASSWORD=<router admin password>
@@ -47,7 +49,7 @@ ORBI_HOST=192.168.1.1   # optional, defaults to the default gateway
 ORBI_USER=admin         # optional
 ```
 
-Then enter the TV's IP and MAC addresses in **Settings → Network Monitor**. The widget pulses red for 10 minutes after the TV switches node, and pulses faster after 3 or more switches in an hour.
+Keep `.env` readable only by the service user (`chmod 600`). Then enter the TV's IP and MAC addresses in **Settings → Network Monitor**. The widget pulses red for 10 minutes after the Pi or TV changes node, and pulses faster after 3 or more changes in an hour.
 
 Pings use unprivileged ICMP sockets, so the scheduler needs no extra privileges. `net.ipv4.ping_group_range` must include the service user's group. This is the systemd default on Raspberry Pi OS.
 

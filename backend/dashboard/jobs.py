@@ -18,7 +18,9 @@ from dashboard.models import (
 from dashboard.services.network import (
     STREAMING_TARGETS,
     default_gateway,
+    orbi_system_load,
     orbi_wifi_node,
+    own_wifi,
     ping_host,
     tcp_probe,
 )
@@ -300,7 +302,7 @@ def _network_settings() -> dict | None:
 
 
 def check_network() -> None:
-    """Probe home devices and streaming services, and record which Orbi node the TV uses.
+    """Probe home devices and streaming services, and record which Orbi node the Pi and TV use.
 
     Runs only while a network widget is enabled.
     """
@@ -318,7 +320,7 @@ def check_network() -> None:
     lan_targets = {k: v for k, v in lan_targets.items() if v[1]}
     tv_mac = settings_.get("tv_mac", "").strip()
 
-    with ThreadPoolExecutor(max_workers=len(lan_targets) + len(STREAMING_TARGETS) + 1) as pool:
+    with ThreadPoolExecutor(max_workers=len(lan_targets) + len(STREAMING_TARGETS) + 2) as pool:
         futures = {
             key: (label, NetworkProbe.Kind.LAN, pool.submit(ping_host, host))
             for key, (label, host) in lan_targets.items()
@@ -327,14 +329,21 @@ def check_network() -> None:
             key: (label, NetworkProbe.Kind.INTERNET, pool.submit(tcp_probe, host))
             for key, (label, host) in STREAMING_TARGETS.items()
         })
-        wifi_future = pool.submit(orbi_wifi_node, tv_mac)
+        own_future = pool.submit(own_wifi)
+        # One thread for both Orbi calls: they share one logged-in session.
+        orbi_future = pool.submit(lambda: (orbi_wifi_node(tv_mac), orbi_system_load()))
 
     checked_at = datetime.now(tz=timezone.utc)
+    wifi = {}
+    load = None
     try:
-        wifi = wifi_future.result()
+        wifi["router"] = own_future.result()
     except Exception:
-        logger.exception("Failed to read TV Wi-Fi node from Orbi")
-        wifi = None
+        logger.exception("Failed to read the Pi's Wi-Fi node")
+    try:
+        wifi["tv"], load = orbi_future.result()
+    except Exception:
+        logger.exception("Failed to read from the Orbi router")
 
     probes = []
     for key, (label, kind, future) in futures.items():
@@ -352,8 +361,10 @@ def check_network() -> None:
             dns_ms=result.dns_ms,
             checked_at=checked_at,
         )
-        if key == "tv" and wifi:
-            probe.wifi_node, probe.wifi_signal = wifi
+        if wifi.get(key):
+            probe.wifi_node, probe.wifi_signal = wifi[key]
+        if key == "router" and load:
+            probe.router_cpu, probe.router_mem = load
         probes.append(probe)
     NetworkProbe.objects.bulk_create(probes)
 

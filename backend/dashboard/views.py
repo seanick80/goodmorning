@@ -256,12 +256,14 @@ class GlucoseView(APIView):
 
 
 class NetworkView(APIView):
-    """GET /api/network/ -- per-target status and latency history, and TV Wi-Fi roaming."""
+    """GET /api/network/ -- per-target status and latency history, and Wi-Fi node swaps."""
 
     def get(self, request: object) -> Response:
         from .services.network import (
             ROAM_FLAPPING_PER_HOUR,
             ROAM_RECENT_S,
+            WIFI_DEVICES,
+            cpu_status,
             probe_status,
             wifi_roams,
             worst_status,
@@ -303,23 +305,35 @@ class NetworkView(APIView):
             })
         targets.sort(key=lambda t: (t["kind"] != "lan", t["target"]))
 
-        tv_rows = by_target.get("tv", [])
-        roams = wifi_roams([(r.checked_at, r.wifi_node) for r in tv_rows])
-        recent_roam = bool(roams) and (now - roams[-1]["at"]).total_seconds() <= ROAM_RECENT_S
-        flapping = len(roams) >= ROAM_FLAPPING_PER_HOUR
-        tv_wifi = next((r for r in reversed(tv_rows) if r.wifi_node), None)
-
-        return Response({
-            "targets": targets,
-            "tv_wifi": {
-                "node": tv_wifi.wifi_node if tv_wifi else None,
-                "signal": tv_wifi.wifi_signal if tv_wifi else None,
+        wifi = []
+        for key, device in WIFI_DEVICES.items():
+            rows = [r for r in by_target.get(key, []) if r.wifi_node]
+            if not rows:
+                continue
+            roams = wifi_roams([(r.checked_at, r.wifi_node) for r in rows])
+            wifi.append({
+                "target": key,
+                "device": device,
+                "node": rows[-1].wifi_node,
+                "signal": rows[-1].wifi_signal,
                 "roams": roams,
                 "roam_count_hour": len(roams),
-                "recent_roam": recent_roam,
-                "flapping": flapping,
-            },
-        })
+                "recent_roam": bool(roams) and (now - roams[-1]["at"]).total_seconds() <= ROAM_RECENT_S,
+                "flapping": len(roams) >= ROAM_FLAPPING_PER_HOUR,
+            })
+
+        load_rows = [r for r in by_target.get("router", []) if r.router_cpu is not None]
+        router_load = None
+        if load_rows:
+            recent = [r for r in load_rows if r.checked_at >= recent_cutoff] or load_rows[-1:]
+            router_load = {
+                "cpu": load_rows[-1].router_cpu,
+                "mem": load_rows[-1].router_mem,
+                "status": worst_status([cpu_status(r.router_cpu) for r in recent]),
+                "history": [r.router_cpu for r in load_rows],
+            }
+
+        return Response({"targets": targets, "wifi": wifi, "router_load": router_load})
 
 
 class GeocodeView(APIView):
