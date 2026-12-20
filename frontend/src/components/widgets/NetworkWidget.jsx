@@ -1,4 +1,7 @@
+import { useCallback, useState } from "react";
 import { useNetwork } from "../../hooks/useNetwork";
+import NetworkHistory from "./NetworkHistory";
+import historyStyles from "./NetworkHistory.module.css";
 import StaleIndicator from "../StaleIndicator";
 import WidgetCard from "../WidgetCard";
 import styles from "./NetworkWidget.module.css";
@@ -76,8 +79,27 @@ function RoamAlert({ wifi }) {
   );
 }
 
+function HistoryButton({ onClick }) {
+  return (
+    <button
+      type="button"
+      className={historyStyles.open}
+      onClick={onClick}
+      aria-label="Show network history"
+      title="Show history"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 3v18h18" />
+        <path d="M7 15l4-5 3 3 5-7" />
+      </svg>
+    </button>
+  );
+}
+
 export default function NetworkWidget() {
   const { data, isLoading, isError } = useNetwork();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const closeHistory = useCallback(() => setHistoryOpen(false), []);
 
   if (isLoading) {
     return (
@@ -111,7 +133,12 @@ export default function NetworkWidget() {
   return (
     <WidgetCard
       title="Network"
-      titleExtra={<StaleIndicator fetchedAt={latest} thresholdMinutes={3} />}
+      titleExtra={
+        <>
+          <StaleIndicator fetchedAt={latest} thresholdMinutes={3} />
+          <HistoryButton onClick={() => setHistoryOpen(true)} />
+        </>
+      }
       className={cardClass}
     >
       {alerting.map((w) => (
@@ -128,6 +155,7 @@ export default function NetworkWidget() {
           <TargetRow key={t.target} target={t} />
         ))}
       </ul>
+      {historyOpen && <NetworkHistory onClose={closeHistory} />}
     </WidgetCard>
   );
 }

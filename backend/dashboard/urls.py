@@ -14,6 +14,7 @@ urlpatterns = [
     path("weather/location/", views.WeatherLocationView.as_view(), name="weather-location"),
     path("glucose/", views.GlucoseView.as_view(), name="glucose"),
     path("network/", views.NetworkView.as_view(), name="network"),
+    path("network/history/", views.NetworkHistoryView.as_view(), name="network-history"),
     path("network/export.csv", views.NetworkExportView.as_view(), name="network-export"),
     path("word-of-the-day/", views.WordOfTheDayView.as_view(), name="word-of-the-day"),
     # Timers
