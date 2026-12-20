@@ -18,7 +18,6 @@ from dashboard.models import (
 from dashboard.services.network import (
     RETENTION_DAYS,
     default_gateway,
-    orbi_system_load,
     orbi_wifi_node,
     own_wifi,
     ping_host,
@@ -333,18 +332,16 @@ def check_network() -> None:
             for key, (label, host) in internet_targets.items()
         })
         own_future = pool.submit(own_wifi)
-        # One thread for both Orbi calls: they share one logged-in session.
-        orbi_future = pool.submit(lambda: (orbi_wifi_node(tv_mac), orbi_system_load()))
+        orbi_future = pool.submit(orbi_wifi_node, tv_mac)
 
     checked_at = datetime.now(tz=timezone.utc)
     wifi = {}
-    load = None
     try:
         wifi["router"] = own_future.result()
     except Exception:
         logger.exception("Failed to read the Pi's Wi-Fi node")
     try:
-        wifi["tv"], load = orbi_future.result()
+        wifi["tv"] = orbi_future.result()
     except Exception:
         logger.exception("Failed to read from the Orbi router")
 
@@ -366,8 +363,6 @@ def check_network() -> None:
         )
         if wifi.get(key):
             probe.wifi_node, probe.wifi_signal = wifi[key]
-        if key == "router" and load:
-            probe.router_cpu, probe.router_mem = load
         probes.append(probe)
     NetworkProbe.objects.bulk_create(probes)
 

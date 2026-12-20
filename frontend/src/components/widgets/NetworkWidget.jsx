@@ -3,13 +3,13 @@ import StaleIndicator from "../StaleIndicator";
 import WidgetCard from "../WidgetCard";
 import styles from "./NetworkWidget.module.css";
 
-function Sparkline({ history, ceiling }) {
+function Sparkline({ history }) {
   if (!history || history.length < 2) return <span />;
 
   const width = 64;
   const height = 16;
   const rtts = history.map((h) => h.rtt_ms).filter((v) => v != null);
-  const max = ceiling ?? Math.max(...rtts, 1);
+  const max = Math.max(...rtts, 1);
   const x = (i) => (i / (history.length - 1)) * width;
   const y = (v) => height - 1 - (v / max) * (height - 2);
 
@@ -62,20 +62,6 @@ function TargetRow({ target, wifi }) {
       </span>
       <span className={styles.metric}>{formatMetric(target)}</span>
       <Sparkline history={target.history} />
-    </li>
-  );
-}
-
-function RouterLoadRow({ load }) {
-  return (
-    <li className={styles.row} data-testid="network-row-router-load">
-      <span className={`${styles.dot} ${styles[load.status]}`} aria-label={load.status} />
-      <span className={styles.label}>
-        Router CPU
-        {load.mem != null && <span className={styles.detail}>memory {load.mem}%</span>}
-      </span>
-      <span className={styles.metric}>{load.cpu}%</span>
-      <Sparkline history={load.history.map((v) => ({ rtt_ms: v, loss_pct: 0 }))} ceiling={100} />
     </li>
   );
 }
@@ -135,7 +121,6 @@ export default function NetworkWidget() {
         {lan.map((t) => (
           <TargetRow key={t.target} target={t} wifi={wifiByTarget[t.target]} />
         ))}
-        {data.router_load && <RouterLoadRow load={data.router_load} />}
       </ul>
       {internet.length > 0 && <div className={styles.divider}>Streaming</div>}
       <ul className={styles.rows}>

@@ -255,21 +255,6 @@ def orbi_wifi_node(mac: str) -> tuple[str, int | None] | None:
     return node_name(client.conn_ap_mac, _arp_mac(default_gateway())), client.signal
 
 
-def orbi_system_load() -> tuple[int | None, int | None] | None:
-    """Return the Orbi router's (CPU %, memory %), or None without `ORBI_PASSWORD`."""
-    password = os.environ.get("ORBI_PASSWORD", "")
-    router = _orbi_router(password) if password else None
-    info = router.get_system_info() if router else None
-    if not info:
-        return None
-
-    def pct(key: str) -> int | None:
-        value = info.get(key)
-        return int(value) if value and str(value).isdigit() else None
-
-    return pct("NewCPUUtilization"), pct("NewMemoryUtilization")
-
-
 # ------- Status rules -------
 
 # Probe target whose rows carry each device's Wi-Fi node. The Pi's own node
@@ -299,13 +284,6 @@ def probe_status(kind: str, rtt_ms: float | None, loss_pct: float, dns_ms: float
     if loss_pct > 0 or rtt_ms > slow_ms or (dns_ms or 0) > 500:
         return "yellow"
     return "green"
-
-
-def cpu_status(cpu: int | None) -> str:
-    """Return green, yellow or red for a router CPU reading."""
-    if cpu is None:
-        return "green"
-    return "red" if cpu >= 95 else "yellow" if cpu >= 75 else "green"
 
 
 def worst_status(statuses: list[str]) -> str:

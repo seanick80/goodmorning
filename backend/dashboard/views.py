@@ -263,7 +263,6 @@ class NetworkView(APIView):
             ROAM_FLAPPING_PER_HOUR,
             ROAM_RECENT_S,
             WIFI_DEVICES,
-            cpu_status,
             probe_status,
             wifi_roams,
             worst_status,
@@ -322,18 +321,7 @@ class NetworkView(APIView):
                 "flapping": len(roams) >= ROAM_FLAPPING_PER_HOUR,
             })
 
-        load_rows = [r for r in by_target.get("router", []) if r.router_cpu is not None]
-        router_load = None
-        if load_rows:
-            recent = [r for r in load_rows if r.checked_at >= recent_cutoff] or load_rows[-1:]
-            router_load = {
-                "cpu": load_rows[-1].router_cpu,
-                "mem": load_rows[-1].router_mem,
-                "status": worst_status([cpu_status(r.router_cpu) for r in recent]),
-                "history": [r.router_cpu for r in load_rows],
-            }
-
-        return Response({"targets": targets, "wifi": wifi, "router_load": router_load})
+        return Response({"targets": targets, "wifi": wifi})
 
 
 class NetworkExportView(APIView):
@@ -366,7 +354,7 @@ class NetworkExportView(APIView):
         for t in targets:
             columns += [f"{t}_ms", f"{t}_loss_pct"]
         columns += [f"{t}_dns_ms" for t in internet]
-        columns += ["pi_node", "pi_signal", "tv_node", "tv_signal", "router_cpu", "router_mem"]
+        columns += ["pi_node", "pi_signal", "tv_node", "tv_signal"]
 
         rows: dict = {}
         for p in NetworkProbe.objects.filter(checked_at__gte=since).order_by("checked_at"):
@@ -378,8 +366,7 @@ class NetworkExportView(APIView):
             if p.dns_ms is not None:
                 row[f"{p.target}_dns_ms"] = p.dns_ms
             if p.target == "router":
-                row.update(pi_node=p.wifi_node, pi_signal=p.wifi_signal,
-                           router_cpu=p.router_cpu, router_mem=p.router_mem)
+                row.update(pi_node=p.wifi_node, pi_signal=p.wifi_signal)
             elif p.target == "tv":
                 row.update(tv_node=p.wifi_node, tv_signal=p.wifi_signal)
 

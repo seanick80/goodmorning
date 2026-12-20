@@ -241,8 +241,6 @@ class NetworkProbe(models.Model):
         help_text="Orbi node the device was connected to, if known",
     )
     wifi_signal = models.IntegerField(null=True, blank=True, help_text="Signal %")
-    router_cpu = models.IntegerField(null=True, blank=True, help_text="Orbi router CPU %, on router rows")
-    router_mem = models.IntegerField(null=True, blank=True, help_text="Orbi router memory %, on router rows")
     checked_at = models.DateTimeField(db_index=True)
 
     class Meta:

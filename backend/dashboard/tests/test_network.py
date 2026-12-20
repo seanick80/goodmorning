@@ -13,7 +13,6 @@ from dashboard.jobs import check_network
 from dashboard.models import NetworkProbe
 from dashboard.services.network import (
     ProbeResult,
-    cpu_status,
     netflix_oca_host,
     probe_streaming,
     streaming_targets,
@@ -55,9 +54,6 @@ class TestProbeStatus:
     def test_thresholds(self, kind, rtt, loss, dns, expected):
         assert probe_status(kind, rtt, loss, dns) == expected
 
-    @pytest.mark.parametrize(("cpu", "expected"), [(None, "green"), (40, "green"), (80, "yellow"), (100, "red")])
-    def test_cpu_status(self, cpu, expected):
-        assert cpu_status(cpu) == expected
 
     def test_worst_status(self):
         assert worst_status(["green", "red", "yellow"]) == "red"
@@ -241,7 +237,6 @@ class TestCheckNetworkJob:
             patch("dashboard.jobs.probe_streaming", side_effect=lambda label, host: (label, ProbeResult(25.0, 0.0, 8.0))),
             patch("dashboard.jobs.orbi_wifi_node", return_value=("Orbi satellite", 62)) as orbi,
             patch("dashboard.jobs.own_wifi", return_value=("Orbi router", 80)),
-            patch("dashboard.jobs.orbi_system_load", return_value=(100, 69)),
         ):
             check_network()
 
@@ -252,7 +247,6 @@ class TestCheckNetworkJob:
         assert (tv.wifi_node, tv.wifi_signal) == ("Orbi satellite", 62)
         router = NetworkProbe.objects.get(target="router")
         assert (router.wifi_node, router.wifi_signal) == ("Orbi router", 80)
-        assert (router.router_cpu, router.router_mem) == (100, 69)
         assert NetworkProbe.objects.get(target="netflix").dns_ms == 8.0
 
     def test_orbi_failure_still_records_pings(self):
@@ -262,7 +256,6 @@ class TestCheckNetworkJob:
             patch("dashboard.jobs.ping_host", return_value=ProbeResult(3.0, 0.0)),
             patch("dashboard.jobs.probe_streaming", side_effect=lambda label, host: (label, ProbeResult(25.0, 0.0, 8.0))),
             patch("dashboard.jobs.orbi_wifi_node", side_effect=RuntimeError("login failed")),
-            patch("dashboard.jobs.orbi_system_load", return_value=None),
             patch("dashboard.jobs.own_wifi", return_value=None),
         ):
             check_network()
@@ -279,7 +272,6 @@ class TestCheckNetworkJob:
             patch("dashboard.jobs.default_gateway", return_value=None),
             patch("dashboard.jobs.probe_streaming", side_effect=lambda label, host: (label, ProbeResult(25.0, 0.0, 8.0))),
             patch("dashboard.jobs.orbi_wifi_node", return_value=None),
-            patch("dashboard.jobs.orbi_system_load", return_value=None),
             patch("dashboard.jobs.own_wifi", return_value=None),
         ):
             check_network()
@@ -326,13 +318,7 @@ class TestNetworkView:
         self._probe(0)
         data = APIClient().get("/api/network/").json()
         assert data["wifi"] == []
-        assert data["router_load"] is None
-
-    def test_router_load(self):
-        self._probe(3, target="router", router_cpu=100, router_mem=70)
-        self._probe(0, target="router", router_cpu=40, router_mem=69)
-        load = APIClient().get("/api/network/").json()["router_load"]
-        assert load == {"cpu": 40, "mem": 69, "status": "red", "history": [100, 40]}
+        assert "router_load" not in data
 
     def test_recent_roam_sets_flags(self):
         self._probe(2, node="Orbi router")
@@ -363,7 +349,7 @@ class TestNetworkExport:
 
     def test_one_row_per_check(self):
         at = datetime.now(tz=timezone.utc) - timedelta(minutes=5)
-        self._probe(at, "router", rtt_ms=89.2, wifi_node="Orbi satellite", wifi_signal=70, router_cpu=100)
+        self._probe(at, "router", rtt_ms=89.2, wifi_node="Orbi satellite", wifi_signal=70)
         self._probe(at, "netflix", kind="internet", rtt_ms=31.0, dns_ms=114.0)
         self._probe(at + timedelta(seconds=30), "router", rtt_ms=80.0)
         self._probe(datetime.now(tz=timezone.utc) - timedelta(days=9), "router")
@@ -377,7 +363,7 @@ class TestNetworkExport:
         assert rows[0]["router_ms"] == "89.2"
         assert rows[0]["netflix_dns_ms"] == "114.0"
         assert rows[0]["pi_node"] == "Orbi satellite"
-        assert rows[0]["router_cpu"] == "100"
+        assert "router_cpu" not in rows[0]
         assert rows[1]["router_ms"] == "80.0"
 
     def test_days_is_clamped(self):

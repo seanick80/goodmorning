@@ -49,7 +49,7 @@ Each row shows the worst status of the last 5 minutes, the latest latency, and a
 
 When the Pi is on Wi-Fi, the widget shows which Orbi node the Pi uses, from `nmcli`. This needs no password. An Orbi node's radios share the first five octets of its MAC address, so the widget names the router and satellite without setup, and a band change on one node does not count as a swap.
 
-To also track the TV's node and the router's CPU and memory, set these in the backend `.env`:
+To also track the TV's node, set these in the backend `.env`:
 
 ```bash
 ORBI_PASSWORD=<router admin password>

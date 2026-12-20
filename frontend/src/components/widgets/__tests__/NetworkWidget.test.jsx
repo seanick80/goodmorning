@@ -81,17 +81,6 @@ describe("NetworkWidget", () => {
     expect(screen.getByLabelText("red")).toBeInTheDocument();
   });
 
-  it("shows router CPU and memory when reported", () => {
-    mockData({
-      targets: [target()],
-      wifi: [],
-      router_load: { cpu: 100, mem: 69, status: "red", history: [100, 100] },
-    });
-    render(<NetworkWidget />);
-    expect(screen.getByText("100%")).toBeInTheDocument();
-    expect(screen.getByText("memory 69%")).toBeInTheDocument();
-  });
-
   it("shows loss alongside latency", () => {
     mockData({ targets: [target({ loss_pct: 15, status: "yellow" })], wifi: [wifi()] });
     render(<NetworkWidget />);
