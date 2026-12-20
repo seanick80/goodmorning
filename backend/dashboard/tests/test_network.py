@@ -383,8 +383,8 @@ class TestNetworkHistory:
         )
 
     def test_buckets_average_rtt_and_keep_worst_loss(self):
-        self._probe(2.5, rtt_ms=80.0, router_cpu=100)
-        self._probe(2.0, rtt_ms=100.0, loss_pct=10.0, router_cpu=90)
+        self._probe(2.5, rtt_ms=80.0)
+        self._probe(2.0, rtt_ms=100.0, loss_pct=10.0)
         self._probe(60 * 30, rtt_ms=5.0)
         data = APIClient().get("/api/network/history/?hours=24").json()
         assert data["bucket_minutes"] == 5
@@ -392,7 +392,6 @@ class TestNetworkHistory:
         points = [v for v in router["rtt_ms"] if v is not None]
         assert points == [90.0]
         assert max(v for v in router["loss_pct"] if v is not None) == 10.0
-        assert [v for v in data["router_cpu"] if v is not None] == [95.0]
 
     def test_seven_days_uses_wider_buckets(self):
         self._probe(60 * 30, rtt_ms=5.0)

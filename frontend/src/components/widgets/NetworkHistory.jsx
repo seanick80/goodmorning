@@ -19,7 +19,6 @@ const COLOURS = {
   netflix: "#f87171",
   disney: "#38bdf8",
   prime: "#facc15",
-  cpu: "#fb923c",
 };
 
 const W = 640;
@@ -38,11 +37,11 @@ function timeLabel(date, hours) {
     : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-function LineChart({ title, unit, lines, losses, start, bucketMinutes, hours, max }) {
+function LineChart({ title, unit, lines, losses, start, bucketMinutes, hours }) {
   const n = lines[0]?.values.length ?? 0;
   if (n < 2) return null;
 
-  const top = max ?? niceMax(lines.flatMap((l) => l.values), 10);
+  const top = niceMax(lines.flatMap((l) => l.values), 10);
   const x = (i) => PAD.left + (i / (n - 1)) * (W - PAD.left - PAD.right);
   const y = (v) => PAD.top + (1 - v / top) * (H - PAD.top - PAD.bottom);
   const at = (i) => new Date(new Date(start).getTime() + i * bucketMinutes * 60_000);
@@ -97,7 +96,7 @@ function LineChart({ title, unit, lines, losses, start, bucketMinutes, hours, ma
             {timeLabel(at(i), hours)}
           </text>
         ))}
-        {losses?.map((lost, i) =>
+        {losses.map((lost, i) =>
           lost ? (
             <rect key={i} className={styles.lossMark} x={x(i) - 1} y={H - PAD.bottom - 4} width={2} height={4}>
               <title>Packet loss</title>
@@ -123,21 +122,11 @@ function Charts({ data }) {
   const home = pick("lan");
   const internet = pick("internet");
   const common = { start: data.start, bucketMinutes: data.bucket_minutes, hours: data.hours };
-  const hasCpu = data.router_cpu.some((v) => v != null);
 
   return (
     <>
       <LineChart title="Home network" unit="ms" lines={home} losses={anyLoss(home)} {...common} />
       <LineChart title="Streaming" unit="ms" lines={internet} losses={anyLoss(internet)} {...common} />
-      {hasCpu && (
-        <LineChart
-          title="Router CPU"
-          unit="%"
-          lines={[{ key: "cpu", label: "CPU", colour: COLOURS.cpu, values: data.router_cpu }]}
-          max={100}
-          {...common}
-        />
-      )}
       <p className={styles.note}>
         Averages over {data.bucket_minutes} minutes. Red marks show packet loss. Gaps are times with
         no data.

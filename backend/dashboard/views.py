@@ -344,20 +344,17 @@ class NetworkHistoryView(APIView):
         sums: dict[str, list] = {}
         labels: dict[str, tuple[str, str]] = {}
         rows = NetworkProbe.objects.filter(checked_at__gte=start).values_list(
-            "target", "label", "kind", "checked_at", "rtt_ms", "loss_pct", "router_cpu",
+            "target", "label", "kind", "checked_at", "rtt_ms", "loss_pct",
         )
-        for target, label, kind, at, rtt, loss, cpu in rows.iterator():
+        for target, label, kind, at, rtt, loss in rows.iterator():
             labels[target] = (label, kind)
             i = int((at - start).total_seconds() // bucket_s)
-            # Per bucket: rtt sum, rtt count, worst loss, cpu sum, cpu count.
-            b = sums.setdefault(target, [[0.0, 0, None, 0, 0] for _ in range(n)])[i]
+            # Per bucket: rtt sum, rtt count, worst loss.
+            b = sums.setdefault(target, [[0.0, 0, None] for _ in range(n)])[i]
             if rtt is not None:
                 b[0] += rtt
                 b[1] += 1
             b[2] = loss if b[2] is None else max(b[2], loss)
-            if cpu is not None:
-                b[3] += cpu
-                b[4] += 1
 
         def avg(total: float, count: int) -> float | None:
             return round(total / count, 1) if count else None
@@ -373,13 +370,11 @@ class NetworkHistoryView(APIView):
             for t, buckets in sums.items()
         ]
         series.sort(key=lambda s: (s["kind"] != "lan", s["target"]))
-        router = sums.get("router")
         return Response({
             "hours": hours,
             "bucket_minutes": bucket_s // 60,
             "start": start,
             "series": series,
-            "router_cpu": [avg(b[3], b[4]) for b in router] if router else [],
         })
 
 

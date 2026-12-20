@@ -16,7 +16,6 @@ const DATA = {
     { target: "router", label: "Orbi router", kind: "lan", rtt_ms: [80, null, 90], loss_pct: [0, null, 10] },
     { target: "netflix", label: "Netflix", kind: "internet", rtt_ms: [30, 31, 29], loss_pct: [0, 0, 0] },
   ],
-  router_cpu: [100, null, 100],
 };
 
 describe("NetworkHistory", () => {
@@ -29,11 +28,10 @@ describe("NetworkHistory", () => {
     vi.useRealTimers();
   });
 
-  it("draws home, streaming and router CPU charts with legends", () => {
+  it("draws home and streaming charts with legends", () => {
     render(<NetworkHistory onClose={() => {}} />);
     expect(screen.getByLabelText("Home network")).toBeInTheDocument();
     expect(screen.getByLabelText("Streaming")).toBeInTheDocument();
-    expect(screen.getByLabelText("Router CPU")).toBeInTheDocument();
     expect(screen.getByText("Orbi router")).toBeInTheDocument();
     expect(screen.getByText("Netflix")).toBeInTheDocument();
     expect(screen.getAllByText("Packet loss")).toHaveLength(1);
