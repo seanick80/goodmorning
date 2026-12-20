@@ -1,0 +1,116 @@
+.loading,
+.error {
+  color: var(--text-faint);
+  font-size: 0.95rem;
+  padding: 1rem 0;
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 0.6rem 1fr auto 4rem;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+}
+
+.green {
+  background: var(--accent-green);
+}
+
+.yellow {
+  background: var(--accent-yellow);
+}
+
+.red {
+  background: var(--accent-red);
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail {
+  font-size: 0.7rem;
+  color: var(--text-faint);
+  margin-left: 0.35rem;
+}
+
+.metric {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.sparkline {
+  width: 4rem;
+  height: 1rem;
+}
+
+.sparklinePath {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.35);
+  stroke-width: 1.5;
+}
+
+.lossMark {
+  fill: var(--accent-red);
+}
+
+.alert {
+  margin-bottom: 0.6rem;
+  font-size: 0.8rem;
+  color: var(--accent-red);
+}
+
+.divider {
+  margin: 0.4rem 0 0.2rem;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    border-color: var(--card-border);
+    box-shadow: 0 2px 16px var(--card-shadow);
+  }
+  50% {
+    border-color: var(--accent-red);
+    box-shadow: 0 0 24px rgba(248, 113, 113, 0.55);
+  }
+}
+
+.flash {
+  animation: pulse 2s ease-in-out infinite;
+}
+
+.flapping {
+  border-color: var(--accent-red);
+  animation: pulse 0.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash,
+  .flapping {
+    animation: none;
+    border-color: var(--accent-red);
+  }
+}

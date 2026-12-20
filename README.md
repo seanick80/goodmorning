@@ -26,7 +26,40 @@ A full-stack web dashboard designed for a tablet display in a living room. Shows
 | News | RSS feeds (BBC, NPR, Reuters, AP, Ars Technica, Hacker News) | Every 60 minutes |
 | Photos | Google Photos Picker API | Configurable (15-300s) |
 | Glucose | Dexcom Share API (CGM) | Every 5 minutes |
+| Network | Ping, TCP connect, Orbi router API | Every 30 seconds |
 | Word of the Day | Static JSON dataset (phonics curriculum, grades 1-3) | Every 15 minutes |
+
+## Network widget
+
+Shows whether drops come from the home Wi-Fi or from the link to the streaming services.
+The scheduler probes these targets every 30 seconds while the widget is enabled:
+
+- **Home network:** the Orbi router (default gateway), the Orbi satellite and the TV, by ping.
+- **Streaming:** by DNS lookup and TCP connect time. The default targets are Netflix, Disney+, Prime Video and Cloudflare as a baseline.
+
+Netflix is probed at the Open Connect video server that fast.com assigns to this connection, so it measures the real video path. The server is looked up once an hour. If fast.com cannot be reached, the row probes `www.netflix.com` and its label says "(website)". Disney+ and Prime Video publish no way to find their video servers, so their rows measure the CDN edge (Akamai and CloudFront) that serves their websites.
+
+To choose the targets, set `NETWORK_TARGETS` in the backend `.env` as comma-separated `key|Label|host` entries. A host of `fast.com` means the Netflix video server. The key names the target in the database and the CSV export, so keep a key unchanged to keep its history.
+
+```bash
+NETWORK_TARGETS=netflix|Netflix|fast.com,disney|Disney+|www.disneyplus.com,abc|ABC iview|iview.abc.net.au,cloudflare|Cloudflare (baseline)|1.1.1.1
+```
+
+Each row shows the worst status of the last 5 minutes, the latest latency, and an hour of history. Gaps in the line are periods when the target did not answer.
+
+When the Pi is on Wi-Fi, the widget shows which Orbi node the Pi uses, from `nmcli`. This needs no password. An Orbi node's radios share the first five octets of its MAC address, so the widget names the router and satellite without setup, and a band change on one node does not count as a swap.
+
+To also track the TV's node, set these in the backend `.env`:
+
+```bash
+ORBI_PASSWORD=<router admin password>
+ORBI_HOST=192.168.1.1   # optional, defaults to the default gateway
+ORBI_USER=admin         # optional
+```
+
+Keep `.env` readable only by the service user (`chmod 600`). Then enter the TV's IP and MAC addresses in **Settings → Network Monitor**. The widget pulses red for 10 minutes after the Pi or TV changes node, and pulses faster after 3 or more changes in an hour.
+
+Pings use unprivileged ICMP sockets, so the scheduler needs no extra privileges. `net.ipv4.ping_group_range` must include the service user's group. This is the systemd default on Raspberry Pi OS.
 
 ## Layout
 

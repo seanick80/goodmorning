@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 from .models import (
     CalendarEvent,
     GlucoseReading,
+    NetworkProbe,
     NewsHeadline,
     StockQuote,
     Timer,
@@ -252,6 +253,130 @@ class GlucoseView(APIView):
             "current": GlucoseReadingSerializer(latest).data,
             "history": GlucoseReadingSerializer(history, many=True).data,
         })
+
+
+class NetworkView(APIView):
+    """GET /api/network/ -- per-target status and latency history, and Wi-Fi node swaps."""
+
+    def get(self, request: object) -> Response:
+        from .services.network import (
+            ROAM_FLAPPING_PER_HOUR,
+            ROAM_RECENT_S,
+            WIFI_DEVICES,
+            probe_status,
+            wifi_roams,
+            worst_status,
+        )
+
+        now = datetime.now(tz=timezone.utc)
+        probes = list(
+            NetworkProbe.objects.filter(checked_at__gte=now - timedelta(hours=1)).order_by("checked_at")
+        )
+        if not probes:
+            return Response(
+                {"detail": "No network data yet."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        by_target: dict[str, list[NetworkProbe]] = {}
+        for p in probes:
+            by_target.setdefault(p.target, []).append(p)
+
+        recent_cutoff = now - timedelta(minutes=5)
+        targets = []
+        for key, rows in by_target.items():
+            latest = rows[-1]
+            recent = [r for r in rows if r.checked_at >= recent_cutoff] or [latest]
+            targets.append({
+                "target": key,
+                "label": latest.label,
+                "kind": latest.kind,
+                "status": worst_status(
+                    [probe_status(r.kind, r.rtt_ms, r.loss_pct, r.dns_ms) for r in recent]
+                ),
+                "rtt_ms": latest.rtt_ms,
+                "loss_pct": latest.loss_pct,
+                "dns_ms": latest.dns_ms,
+                "checked_at": latest.checked_at,
+                "history": [
+                    {"rtt_ms": r.rtt_ms, "loss_pct": r.loss_pct} for r in rows
+                ],
+            })
+        targets.sort(key=lambda t: (t["kind"] != "lan", t["target"]))
+
+        wifi = []
+        for key, device in WIFI_DEVICES.items():
+            rows = [r for r in by_target.get(key, []) if r.wifi_node]
+            if not rows:
+                continue
+            roams = wifi_roams([(r.checked_at, r.wifi_node) for r in rows])
+            wifi.append({
+                "target": key,
+                "device": device,
+                "node": rows[-1].wifi_node,
+                "signal": rows[-1].wifi_signal,
+                "roams": roams,
+                "roam_count_hour": len(roams),
+                "recent_roam": bool(roams) and (now - roams[-1]["at"]).total_seconds() <= ROAM_RECENT_S,
+                "flapping": len(roams) >= ROAM_FLAPPING_PER_HOUR,
+            })
+
+        return Response({"targets": targets, "wifi": wifi})
+
+
+class NetworkExportView(APIView):
+    """GET /api/network/export.csv?days=7 -- one row per check, one column per measurement."""
+
+    def get(self, request: object) -> HttpResponse:
+        import csv
+        import io
+
+        import os
+        from zoneinfo import ZoneInfo
+
+        from .services.network import RETENTION_DAYS, streaming_targets
+
+        # Django sets TZ to its UTC TIME_ZONE, so read the Pi's own zone from disk.
+        try:
+            local_zone = ZoneInfo(os.path.realpath("/etc/localtime").split("zoneinfo/", 1)[1])
+        except (IndexError, ValueError, OSError):
+            local_zone = timezone.utc
+
+        try:
+            days = min(max(int(request.query_params.get("days", 7)), 1), RETENTION_DAYS)
+        except ValueError:
+            days = 7
+        since = datetime.now(tz=timezone.utc) - timedelta(days=days)
+
+        internet = list(streaming_targets())
+        targets = ["router", "satellite", "tv", *internet]
+        columns = ["checked_at"]
+        for t in targets:
+            columns += [f"{t}_ms", f"{t}_loss_pct"]
+        columns += [f"{t}_dns_ms" for t in internet]
+        columns += ["pi_node", "pi_signal", "tv_node", "tv_signal"]
+
+        rows: dict = {}
+        for p in NetworkProbe.objects.filter(checked_at__gte=since).order_by("checked_at"):
+            row = rows.setdefault(p.checked_at, {
+                "checked_at": p.checked_at.astimezone(local_zone).strftime("%Y-%m-%d %H:%M:%S"),
+            })
+            row[f"{p.target}_ms"] = p.rtt_ms
+            row[f"{p.target}_loss_pct"] = p.loss_pct
+            if p.dns_ms is not None:
+                row[f"{p.target}_dns_ms"] = p.dns_ms
+            if p.target == "router":
+                row.update(pi_node=p.wifi_node, pi_signal=p.wifi_signal)
+            elif p.target == "tv":
+                row.update(tv_node=p.wifi_node, tv_signal=p.wifi_signal)
+
+        out = io.StringIO()
+        writer = csv.DictWriter(out, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows.values())
+        response = HttpResponse(out.getvalue(), content_type="text/csv")
+        response["Content-Disposition"] = f'attachment; filename="network-{days}d.csv"'
+        return response
 
 
 class GeocodeView(APIView):

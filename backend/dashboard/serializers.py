@@ -92,7 +92,7 @@ class TimerSerializer(serializers.ModelSerializer):
         ]
 
 
-ALLOWED_WIDGETS = {"clock", "weather", "stocks", "calendar", "news", "photos", "glucose", "wordoftheday"}
+ALLOWED_WIDGETS = {"clock", "weather", "stocks", "calendar", "news", "photos", "glucose", "network", "wordoftheday"}
 ALLOWED_PANELS = {"left", "right"}
 
 

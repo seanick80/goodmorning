@@ -292,6 +292,90 @@ function DexcomSettings() {
   );
 }
 
+function NetworkSettings() {
+  const queryClient = useQueryClient();
+  const { data: dashboard } = useDashboard();
+  const current =
+    dashboard?.widget_layout?.find((w) => w.widget === "network")?.settings ?? {};
+  const [tvHost, setTvHost] = useState(current.tv_host || "");
+  const [tvMac, setTvMac] = useState(current.tv_mac || "");
+  const [satelliteHost, setSatelliteHost] = useState(current.satellite_host || "");
+  const [saved, setSaved] = useState(false);
+
+  async function handleSave() {
+    const widgetLayout = dashboard?.widget_layout ?? [];
+    const networkWidget = widgetLayout.find((w) => w.widget === "network");
+    const updatedSettings = {
+      ...(networkWidget?.settings ?? {}),
+      tv_host: tvHost.trim(),
+      tv_mac: tvMac.trim(),
+      satellite_host: satelliteHost.trim(),
+    };
+    const updatedLayout = widgetLayout.map((w) =>
+      w.widget === "network" ? { ...w, settings: updatedSettings } : w
+    );
+    if (!networkWidget) {
+      updatedLayout.push({
+        widget: "network",
+        enabled: true,
+        panel: "right",
+        position: updatedLayout.length,
+        settings: updatedSettings,
+      });
+    }
+    await patchDashboard({ widget_layout: updatedLayout });
+    queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  }
+
+  return (
+    <div className={styles.section}>
+      <h3 className={styles.sectionTitle}>Network Monitor</h3>
+      <label className={styles.sliderLabel}>
+        <span>TV IP address</span>
+        <input
+          type="text"
+          value={tvHost}
+          onChange={(e) => setTvHost(e.target.value)}
+          className={styles.textInput}
+          placeholder="192.168.1.50"
+        />
+      </label>
+      <label className={styles.sliderLabel}>
+        <span>TV MAC address (for Wi-Fi node tracking)</span>
+        <input
+          type="text"
+          value={tvMac}
+          onChange={(e) => setTvMac(e.target.value)}
+          className={styles.textInput}
+          placeholder="AA:BB:CC:DD:EE:FF"
+        />
+      </label>
+      <label className={styles.sliderLabel}>
+        <span>Orbi satellite IP address</span>
+        <input
+          type="text"
+          value={satelliteHost}
+          onChange={(e) => setSatelliteHost(e.target.value)}
+          className={styles.textInput}
+          placeholder="192.168.1.2"
+        />
+      </label>
+      {saved && <p className={styles.success}>Saved!</p>}
+      <button type="button" onClick={handleSave} className={styles.actionButton}>
+        Save Network Settings
+      </button>
+      <p>
+        Download history as CSV:{" "}
+        <a href="/api/network/export.csv?days=1">1 day</a>,{" "}
+        <a href="/api/network/export.csv?days=7">7 days</a>,{" "}
+        <a href="/api/network/export.csv?days=30">30 days</a>
+      </p>
+    </div>
+  );
+}
+
 function getSavedFlashFreq(dashboard) {
   if (!dashboard?.widget_layout) return 4;
   const widget = dashboard.widget_layout.find((w) => w.widget === "photos");
@@ -1046,6 +1130,7 @@ export default function SettingsPanel({ onClose, photoFrameMode, onTogglePhotoFr
           hasPhotos={hasPhotos}
         />
         <DexcomSettings />
+        <NetworkSettings />
         {googleConnected && <PhotosPicker />}
         <GoogleAccountSection />
       </div>
